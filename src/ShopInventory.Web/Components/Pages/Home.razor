@@ -1,0 +1,809 @@
+﻿@page "/"
+@inherits MvvmComponentBase<ShopWorkspaceViewModel>
+
+<PageTitle>@ViewModel.AppBrandName — @ViewModel.ShopName</PageTitle>
+
+<div class="yt-shell">
+    <header class="yt-topbar">
+        <div class="yt-brand">
+            <svg class="yt-logo-svg"
+                 width="34"
+                 height="26"
+                 viewBox="0 0 34 26"
+                 fill="none"
+                 xmlns="http://www.w3.org/2000/svg"
+                 aria-hidden="true">
+                <rect width="34" height="26" rx="7" fill="#FF0000" />
+                <path d="M9.5 10.5H24.5L22.8 18.2C22.6 19.1 21.8 19.7 20.9 19.7H13.1C12.2 19.7 11.4 19.1 11.2 18.2L9.5 10.5Z" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round" />
+                <path d="M13 10.5L15.2 6.5M21 10.5L18.8 6.5" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
+                <path d="M15.4 13.2L19.4 15.2L15.4 17.2V13.2Z" fill="#FFFFFF" />
+            </svg>
+            <div class="yt-brand-copy">
+                <div class="yt-brand-title-row">
+                    <h1 class="yt-brand-title">@ViewModel.AppBrandName</h1>
+                    <span class="yt-stage-pill d-none d-xl-inline-flex">EF Core · SQLite</span>
+                </div>
+                <span class="yt-shop-name">@ViewModel.ShopName</span>
+            </div>
+        </div>
+
+        <nav class="yt-nav-tabs" aria-label="Workspace views">
+            <button type="button"
+                    class="yt-nav-tab @(ViewModel.ActiveTab == ShopWorkspaceTab.PosCheckout ? "is-active" : "")"
+                    @onclick="@(() => ViewModel.SelectTab(ShopWorkspaceTab.PosCheckout))">
+                <span>POS Checkout</span>
+                @if (ViewModel.CartItemCount > 0)
+                {
+                    <span class="yt-nav-badge tabular-nums">@ViewModel.CartItemCount</span>
+                }
+            </button>
+
+            <button type="button"
+                    class="yt-nav-tab @(ViewModel.ActiveTab == ShopWorkspaceTab.Inventory ? "is-active" : "")"
+                    @onclick="@(() => ViewModel.SelectTab(ShopWorkspaceTab.Inventory))">
+                <span>Inventory</span>
+            </button>
+
+            <button type="button"
+                    class="yt-nav-tab @(ViewModel.ActiveTab == ShopWorkspaceTab.Receipts ? "is-active" : "")"
+                    @onclick="@(() => ViewModel.SelectTab(ShopWorkspaceTab.Receipts))">
+                <span>Sales & Receipts</span>
+                <span class="yt-nav-badge tabular-nums">@ViewModel.CompletedSalesCount</span>
+            </button>
+        </nav>
+
+        <div class="yt-topbar-meta">
+            @if (ViewModel.LowStockCount + ViewModel.OutOfStockCount > 0)
+            {
+                <span class="yt-kpi-pill is-warning tabular-nums d-none d-sm-inline-flex">
+                    @(ViewModel.LowStockCount + ViewModel.OutOfStockCount) alert(s)
+                </span>
+            }
+            <span class="yt-kpi-pill tabular-nums">
+                Total Sales: @ShopWorkspaceViewModel.FormatNaira(ViewModel.TotalRevenueKobo)
+            </span>
+        </div>
+    </header>
+
+    <main class="yt-main">
+        @if (ViewModel.HasFeedback)
+        {
+            string feedbackClass = ViewModel.FeedbackSeverity switch
+            {
+                ShopFeedbackSeverity.Warning => "yt-feedback yt-feedback-warning",
+                ShopFeedbackSeverity.Error => "yt-feedback yt-feedback-error",
+                _ => "yt-feedback yt-feedback-info"
+            };
+
+            <div class="@feedbackClass" role="status">
+                <span>@ViewModel.FeedbackMessage</span>
+                <MudIconButton Icon="@Icons.Material.Outlined.Close"
+                               Size="Size.Small"
+                               aria-label="Dismiss notification"
+                               OnClick="@(() => ViewModel.DismissFeedbackCommand.Execute(null))" />
+            </div>
+        }
+
+        @if (ViewModel.ActiveTab == ShopWorkspaceTab.PosCheckout)
+        {
+            <div class="yt-pos-layout">
+                <section class="yt-catalog-pane" aria-label="Product catalog">
+                    <div class="yt-toolbar-row">
+                        <div class="yt-search-wrap">
+                            <MudTextField T="string"
+                                          id="pos-search"
+                                          Placeholder="Search products by name or SKU (e.g. SKU-0001)"
+                                          Variant="Variant.Outlined"
+                                          Margin="Margin.Dense"
+                                          Adornment="Adornment.Start"
+                                          AdornmentIcon="@Icons.Material.Outlined.Search"
+                                          Immediate="true"
+                                          Class="yt-search"
+                                          @bind-Value="ViewModel.PosSearch"
+                                          FullWidth="true" />
+                        </div>
+                    </div>
+
+                    <div class="yt-chip-bar" role="group" aria-label="Category filter">
+                        <button type="button"
+                                class="yt-chip @(ViewModel.SelectedPosCategory is null ? "is-selected" : "")"
+                                @onclick="@(() => ViewModel.SelectPosCategory(null))">
+                            All
+                        </button>
+                        @foreach (ProductCategory category in ViewModel.AllCategories)
+                        {
+                            <button type="button"
+                                    class="yt-chip @(ViewModel.SelectedPosCategory == category ? "is-selected" : "")"
+                                    @onclick="@(() => ViewModel.SelectPosCategory(category))">
+                                @ShopWorkspaceViewModel.GetCategoryDisplayName(category)
+                            </button>
+                        }
+                    </div>
+
+                    @if (ViewModel.PosCatalog.Count == 0)
+                    {
+                        <div class="yt-catalog-scroll">
+                            <div class="yt-empty-box">
+                                No active products match your search or category filter.
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="yt-catalog-scroll">
+                            <div class="yt-catalog-grid">
+                                @foreach (ProductDto product in ViewModel.PosCatalog)
+                                {
+                                    int inCart = ViewModel.GetCartQuantity(product.Id);
+                                    string stockClass = product.StockQuantity == 0
+                                        ? "yt-stock-tag yt-stock-out tabular-nums"
+                                        : product.StockQuantity <= product.ReorderLevel
+                                            ? "yt-stock-tag yt-stock-low tabular-nums"
+                                            : "yt-stock-tag yt-stock-ok tabular-nums";
+
+                                    string stockLabel = product.StockQuantity == 0
+                                        ? "Out of stock"
+                                        : $"{product.StockQuantity} left";
+
+                                    <article class="yt-product-card" aria-label="@product.Sku">
+                                        <div>
+                                            <div class="yt-product-top">
+                                                <span class="yt-sku tabular-nums">@product.Sku</span>
+                                                <span class="@stockClass">@stockLabel</span>
+                                            </div>
+                                            <h2 class="yt-product-name mt-2">@product.Name</h2>
+                                            <div class="yt-product-category mt-1">
+                                                @ShopWorkspaceViewModel.GetCategoryDisplayName(product.Category)
+                                            </div>
+                                        </div>
+
+                                        <div class="yt-product-footer">
+                                            <span class="yt-price tabular-nums">@ShopWorkspaceViewModel.FormatNaira(product.UnitPriceKobo)</span>
+                                            <MudButton Variant="Variant.Outlined"
+                                                       DropShadow="false"
+                                                       Class="yt-btn-blue"
+                                                       Disabled="@(product.StockQuantity == 0 || ViewModel.IsBusy)"
+                                                       OnClick="@(() => ViewModel.AddToCartAsync(product.Id))">
+                                                @(inCart > 0 ? $"Add ({inCart})" : "+ Add")
+                                            </MudButton>
+                                        </div>
+                                    </article>
+                                }
+                            </div>
+                        </div>
+                    }
+                </section>
+
+                <div class="yt-cart-backdrop @(ViewModel.IsMobileCartOpen ? "is-mobile-open" : "")"
+                     @onclick="@(() => ViewModel.CloseMobileCartCommand.Execute(null))">
+                    <aside class="yt-panel-card yt-cart-panel"
+                           aria-label="Checkout cart"
+                           @onclick:stopPropagation="true">
+                        <div class="yt-panel-header">
+                            <h2 class="yt-panel-title">Current Basket (@ViewModel.CartItemCount)</h2>
+                            <div class="yt-panel-header-actions">
+                                @if (ViewModel.CartItems.Count > 0)
+                                {
+                                    <MudButton Variant="Variant.Text"
+                                               DropShadow="false"
+                                               Class="yt-btn-tonal"
+                                               Disabled="@ViewModel.IsBusy"
+                                               OnClick="@(() => ViewModel.ClearCartCommand.ExecuteAsync(null))">
+                                        Clear
+                                    </MudButton>
+                                }
+                                <MudIconButton Icon="@Icons.Material.Rounded.Close"
+                                               Class="yt-mobile-close-btn"
+                                               aria-label="Close checkout slip"
+                                               OnClick="@(() => ViewModel.CloseMobileCartCommand.Execute(null))" />
+                            </div>
+                        </div>
+
+                    <div class="yt-cart-scroll-area">
+                        @if (ViewModel.CartItems.Count == 0)
+                        {
+                            <div class="yt-empty-box">
+                                Select items from the catalog to start a sale.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="yt-cart-list">
+                                @foreach (CartLineItemViewModel item in ViewModel.CartItems)
+                                {
+                                    <div class="yt-cart-row">
+                                        <div class="yt-cart-info">
+                                            <div class="yt-cart-name">@item.Name</div>
+                                            <div class="yt-cart-sub tabular-nums">
+                                                @item.Sku · @ShopWorkspaceViewModel.FormatNaira(item.LineTotalKobo)
+                                            </div>
+                                        </div>
+                                        <div class="yt-qty-stepper">
+                                            <button type="button"
+                                                    class="yt-qty-btn"
+                                                    disabled="@ViewModel.IsBusy"
+                                                    aria-label="@($"Decrease {item.Sku}")"
+                                                    @onclick="@(() => ViewModel.DecrementCartItemAsync(item.ProductId))">
+                                                −
+                                            </button>
+                                            <span class="yt-qty-val tabular-nums">@item.Quantity</span>
+                                            <button type="button"
+                                                    class="yt-qty-btn"
+                                                    disabled="@ViewModel.IsBusy"
+                                                    aria-label="@($"Increase {item.Sku}")"
+                                                    @onclick="@(() => ViewModel.AddToCartAsync(item.ProductId))">
+                                                +
+                                            </button>
+                                            <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline"
+                                                           Size="Size.Small"
+                                                           Disabled="@ViewModel.IsBusy"
+                                                           aria-label="@($"Remove {item.Sku}")"
+                                                           OnClick="@(() => ViewModel.RemoveCartItemAsync(item.ProductId))" />
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <div class="yt-checkout-footer-group">
+                        <div class="yt-field">
+                            <label for="checkout-strategy" class="yt-label">Discount Strategy (Pattern)</label>
+                            <MudSelect T="string"
+                                       id="checkout-strategy"
+                                       Variant="Variant.Outlined"
+                                       Margin="Margin.Dense"
+                                       Class="yt-input yt-input-compact"
+                                       Value="ViewModel.SelectedDiscountCode"
+                                       ValueChanged="@((string code) => ViewModel.SetDiscountStrategyAsync(code))"
+                                       Disabled="@ViewModel.IsBusy"
+                                       FullWidth="true">
+                                @foreach (DiscountStrategyDto strategy in ViewModel.DiscountStrategies)
+                                {
+                                    <MudSelectItem T="string" Value="@strategy.Code">@strategy.DisplayName</MudSelectItem>
+                                }
+                            </MudSelect>
+                            <div class="yt-strategy-note">@ViewModel.CartDiscountSummary</div>
+                        </div>
+
+                        <div class="yt-checkout-grid-2">
+                            <div class="yt-field">
+                                <label for="checkout-payment" class="yt-label">Payment Method</label>
+                                <MudSelect T="PaymentMethod"
+                                           id="checkout-payment"
+                                           Variant="Variant.Outlined"
+                                           Margin="Margin.Dense"
+                                           Class="yt-input yt-input-compact"
+                                           @bind-Value="ViewModel.SelectedPaymentMethod"
+                                           Disabled="@ViewModel.IsBusy"
+                                           FullWidth="true">
+                                    @foreach (PaymentMethod method in ViewModel.AllPaymentMethods)
+                                    {
+                                        <MudSelectItem T="PaymentMethod" Value="@method">
+                                            @ShopWorkspaceViewModel.GetPaymentDisplayName(method)
+                                        </MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </div>
+
+                            <div class="yt-field">
+                                <label for="checkout-customer" class="yt-label">Customer Name (optional)</label>
+                                <MudTextField T="string"
+                                              id="checkout-customer"
+                                              Placeholder="Walk-in customer"
+                                              Variant="Variant.Outlined"
+                                              Margin="Margin.Dense"
+                                              Class="yt-input yt-input-compact"
+                                              @bind-Value="ViewModel.CustomerName"
+                                              Disabled="@ViewModel.IsBusy"
+                                              FullWidth="true" />
+                            </div>
+                        </div>
+
+                        <div class="yt-summary-lines">
+                            <div class="yt-summary-row">
+                                <span>Subtotal</span>
+                                <span class="tabular-nums">@ShopWorkspaceViewModel.FormatNaira(ViewModel.CartSubtotalKobo)</span>
+                            </div>
+                            <div class="yt-summary-row is-discount">
+                                <span>Discount</span>
+                                <span class="tabular-nums">−@ShopWorkspaceViewModel.FormatNaira(ViewModel.CartDiscountKobo)</span>
+                            </div>
+                            <div class="yt-summary-row">
+                                <span>VAT (7.5% after discount)</span>
+                                <span class="tabular-nums">@ShopWorkspaceViewModel.FormatNaira(ViewModel.CartVatKobo)</span>
+                            </div>
+                            <div class="yt-summary-row is-total">
+                                <span>Total Due</span>
+                                <span class="tabular-nums">@ShopWorkspaceViewModel.FormatNaira(ViewModel.CartTotalKobo)</span>
+                            </div>
+                        </div>
+
+                        <MudButton Variant="Variant.Filled"
+                                   DropShadow="false"
+                                   Class="yt-btn-primary"
+                                   FullWidth="true"
+                                   Disabled="@(ViewModel.CartItems.Count == 0 || ViewModel.IsBusy)"
+                                   OnClick="@(() => ViewModel.CompleteSaleCommand.ExecuteAsync(null))">
+                            Complete Sale · @ShopWorkspaceViewModel.FormatNaira(ViewModel.CartTotalKobo)
+                        </MudButton>
+                    </div>
+                    </aside>
+                </div>
+            </div>
+
+            <button type="button"
+                    class="yt-mobile-cart-bar"
+                    aria-expanded="@ViewModel.IsMobileCartOpen.ToString().ToLowerInvariant()"
+                    aria-label="Open basket slip and checkout"
+                    @onclick="@(() => ViewModel.OpenMobileCartCommand.Execute(null))">
+                <div class="yt-mobile-cart-meta">
+                    <span class="yt-mobile-cart-badge">@ViewModel.CartItemCount</span>
+                    <div class="yt-mobile-cart-copy">
+                        <span class="yt-mobile-cart-summary">@ViewModel.MobileBasketSummary</span>
+                        <span class="yt-mobile-cart-total">Total: @ShopWorkspaceViewModel.FormatNaira(ViewModel.CartTotalKobo)</span>
+                    </div>
+                </div>
+                <span class="yt-mobile-cart-cta">
+                    <span>Checkout</span>
+                    <MudIcon Icon="@Icons.Material.Rounded.KeyboardArrowUp" Size="Size.Small" />
+                </span>
+            </button>
+        }
+        else if (ViewModel.ActiveTab == ShopWorkspaceTab.Inventory)
+        {
+            <section class="yt-catalog-pane" aria-label="Inventory management">
+                <div class="yt-toolbar-row">
+                    <div class="yt-search-wrap">
+                        <MudTextField T="string"
+                                      id="inventory-search"
+                                      Placeholder="Search inventory by name or SKU"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      Adornment="Adornment.Start"
+                                      AdornmentIcon="@Icons.Material.Outlined.Search"
+                                      Immediate="true"
+                                      Class="yt-search"
+                                      @bind-Value="ViewModel.InventorySearch"
+                                      FullWidth="true" />
+                    </div>
+
+                    <div class="yt-toolbar-actions">
+                        <MudCheckBox T="bool"
+                                     Dense="true"
+                                     Color="Color.Primary"
+                                     @bind-Value="ViewModel.ShowDiscontinued"
+                                     Label="Show discontinued" />
+
+                        <MudButton Variant="Variant.Filled"
+                                   DropShadow="false"
+                                   Class="yt-btn-primary"
+                                   Disabled="@ViewModel.IsBusy"
+                                   StartIcon="@Icons.Material.Outlined.Add"
+                                   OnClick="@(() => ViewModel.OpenCreateProductModalCommand.Execute(null))">
+                            New Product
+                        </MudButton>
+                    </div>
+                </div>
+
+                <div class="yt-chip-bar" role="group" aria-label="Inventory category filter">
+                    <button type="button"
+                            class="yt-chip @(ViewModel.SelectedInventoryCategory is null ? "is-selected" : "")"
+                            @onclick="@(() => ViewModel.SelectInventoryCategory(null))">
+                        All Categories
+                    </button>
+                    @foreach (ProductCategory category in ViewModel.AllCategories)
+                    {
+                        <button type="button"
+                                class="yt-chip @(ViewModel.SelectedInventoryCategory == category ? "is-selected" : "")"
+                                @onclick="@(() => ViewModel.SelectInventoryCategory(category))">
+                            @ShopWorkspaceViewModel.GetCategoryDisplayName(category)
+                        </button>
+                    }
+                </div>
+
+                <div class="yt-table-card">
+                    <div class="yt-table-scroll">
+                        <table class="yt-table">
+                            <thead>
+                                <tr>
+                                    <th>SKU</th>
+                                    <th>Product</th>
+                                    <th>Category</th>
+                                    <th>Unit Price</th>
+                                    <th>Stock</th>
+                                    <th>Status</th>
+                                    <th style="text-align: right;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (ProductDto product in ViewModel.InventoryItems)
+                                {
+                                    string statusClass = !product.IsActive
+                                        ? "yt-stock-tag yt-stock-off"
+                                        : product.StockQuantity == 0
+                                            ? "yt-stock-tag yt-stock-out"
+                                            : product.StockQuantity <= product.ReorderLevel
+                                                ? "yt-stock-tag yt-stock-low"
+                                                : "yt-stock-tag yt-stock-ok";
+
+                                    string statusText = !product.IsActive
+                                        ? "Discontinued"
+                                        : product.StockQuantity == 0
+                                            ? "Out of Stock"
+                                            : product.StockQuantity <= product.ReorderLevel
+                                                ? "Low Stock"
+                                                : "In Stock";
+
+                                    <tr>
+                                        <td class="yt-sku tabular-nums">@product.Sku</td>
+                                        <td><strong>@product.Name</strong></td>
+                                        <td>@ShopWorkspaceViewModel.GetCategoryDisplayName(product.Category)</td>
+                                        <td class="tabular-nums">@ShopWorkspaceViewModel.FormatNaira(product.UnitPriceKobo)</td>
+                                        <td class="tabular-nums">@product.StockQuantity (min @product.ReorderLevel)</td>
+                                        <td><span class="@statusClass">@statusText</span></td>
+                                        <td>
+                                            <div class="yt-table-actions">
+                                                <MudButton Variant="Variant.Text"
+                                                           DropShadow="false"
+                                                           Class="yt-btn-tonal"
+                                                           Disabled="@ViewModel.IsBusy"
+                                                           OnClick="@(() => ViewModel.OpenRestockModal(product.Id))">
+                                                    Restock
+                                                </MudButton>
+                                                <MudButton Variant="Variant.Outlined"
+                                                           DropShadow="false"
+                                                           Class="yt-btn-blue"
+                                                           Disabled="@ViewModel.IsBusy"
+                                                           OnClick="@(() => ViewModel.OpenEditProductModal(product.Id))">
+                                                    Edit
+                                                </MudButton>
+                                                <MudButton Variant="Variant.Outlined"
+                                                           DropShadow="false"
+                                                           Class="@(product.IsActive ? "yt-btn-danger" : "yt-btn-tonal")"
+                                                           Disabled="@ViewModel.IsBusy"
+                                                           OnClick="@(() => ViewModel.ToggleProductActiveAsync(product.Id))">
+                                                    @(product.IsActive ? "Discontinue" : "Reactivate")
+                                                </MudButton>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        }
+        else
+        {
+            <section class="yt-catalog-pane" aria-label="Sales and receipts">
+                <div class="yt-table-card">
+                    <div class="yt-table-scroll">
+                        <table class="yt-table">
+                            <thead>
+                                <tr>
+                                    <th>Receipt</th>
+                                    <th>Customer</th>
+                                    <th>Strategy</th>
+                                    <th>Payment</th>
+                                    <th>Discount</th>
+                                    <th>VAT (7.5%)</th>
+                                    <th>Total</th>
+                                    <th>Status</th>
+                                    <th style="text-align: right;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (SaleDto sale in ViewModel.Sales)
+                                {
+                                    bool isVoided = sale.Status == SaleStatus.Voided;
+                                    <tr>
+                                        <td class="yt-sku tabular-nums">@sale.ReceiptNumber</td>
+                                        <td>@(sale.CustomerName ?? "Walk-in customer")</td>
+                                        <td>@sale.DiscountStrategyName</td>
+                                        <td>@ShopWorkspaceViewModel.GetPaymentDisplayName(sale.PaymentMethod)</td>
+                                        <td class="tabular-nums">−@ShopWorkspaceViewModel.FormatNaira(sale.DiscountKobo)</td>
+                                        <td class="tabular-nums">@ShopWorkspaceViewModel.FormatNaira(sale.VatKobo)</td>
+                                        <td class="tabular-nums"><strong>@ShopWorkspaceViewModel.FormatNaira(sale.TotalKobo)</strong></td>
+                                        <td>
+                                            <span class="yt-stock-tag @(isVoided ? "yt-stock-out" : "yt-stock-ok")">
+                                                @sale.Status
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <div class="yt-table-actions">
+                                                <MudButton Variant="Variant.Outlined"
+                                                           DropShadow="false"
+                                                           Class="yt-btn-blue"
+                                                           OnClick="@(() => ViewModel.OpenReceiptModal(sale.Id))">
+                                                    View Receipt
+                                                </MudButton>
+                                                <MudButton Variant="Variant.Outlined"
+                                                           DropShadow="false"
+                                                           Class="yt-btn-danger"
+                                                           Disabled="@(isVoided || ViewModel.IsBusy)"
+                                                           OnClick="@(() => ViewModel.VoidSaleAsync(sale.Id))">
+                                                    Void Sale
+                                                </MudButton>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        }
+    </main>
+</div>
+
+@if (ViewModel.IsProductModalOpen)
+{
+    <div class="yt-modal-scrim" role="dialog" aria-modal="true" aria-labelledby="productModalTitle">
+        <div class="yt-modal-card">
+            <div class="yt-modal-header">
+                <h2 class="yt-modal-title" id="productModalTitle">
+                    @(ViewModel.IsProductEditMode ? $"Edit {ViewModel.ProductForm.Sku}" : "New Product")
+                </h2>
+                <MudIconButton Icon="@Icons.Material.Outlined.Close"
+                               Size="Size.Small"
+                               aria-label="Close product modal"
+                               OnClick="@(() => ViewModel.CloseProductModalCommand.Execute(null))" />
+            </div>
+
+            <div class="yt-modal-body-scroll">
+                <div class="yt-field">
+                    <label for="product-name" class="yt-label">Product Name</label>
+                    <MudTextField T="string"
+                                  id="product-name"
+                                  Placeholder="e.g. Milo Tin 400g"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Class="yt-input"
+                                  @bind-Value="ViewModel.ProductForm.Name"
+                                  Error="@ViewModel.ProductForm.HasNameError"
+                                  ErrorText="@ViewModel.ProductForm.NameError"
+                                  FullWidth="true" />
+                </div>
+
+                <div class="yt-modal-grid-2">
+                    <div class="yt-field">
+                        <label for="product-category" class="yt-label">Category</label>
+                        <MudSelect T="ProductCategory"
+                                   id="product-category"
+                                   Variant="Variant.Outlined"
+                                   Margin="Margin.Dense"
+                                   Class="yt-input"
+                                   @bind-Value="ViewModel.ProductForm.Category"
+                                   FullWidth="true">
+                            @foreach (ProductCategory cat in ViewModel.AllCategories)
+                            {
+                                <MudSelectItem T="ProductCategory" Value="@cat">
+                                    @ShopWorkspaceViewModel.GetCategoryDisplayName(cat)
+                                </MudSelectItem>
+                            }
+                        </MudSelect>
+                    </div>
+
+                    <div class="yt-field">
+                        <label for="product-price" class="yt-label">Unit Price (₦)</label>
+                        <MudNumericField T="decimal"
+                                         id="product-price"
+                                         Variant="Variant.Outlined"
+                                         Margin="Margin.Dense"
+                                         Min="0.01m"
+                                         Step="50m"
+                                         Class="yt-input"
+                                         @bind-Value="ViewModel.ProductForm.UnitPriceNaira"
+                                         Error="@ViewModel.ProductForm.HasPriceError"
+                                         ErrorText="@ViewModel.ProductForm.PriceError"
+                                         FullWidth="true" />
+                    </div>
+                </div>
+
+                <div class="yt-modal-grid-2">
+                    <div class="yt-field">
+                        <label for="product-stock" class="yt-label">Stock Quantity</label>
+                        <MudNumericField T="int"
+                                         id="product-stock"
+                                         Variant="Variant.Outlined"
+                                         Margin="Margin.Dense"
+                                         Min="0"
+                                         Class="yt-input"
+                                         @bind-Value="ViewModel.ProductForm.StockQuantity"
+                                         Error="@ViewModel.ProductForm.HasStockError"
+                                         ErrorText="@ViewModel.ProductForm.StockError"
+                                         FullWidth="true" />
+                    </div>
+
+                    <div class="yt-field">
+                        <label for="product-reorder" class="yt-label">Reorder Alert Level</label>
+                        <MudNumericField T="int"
+                                         id="product-reorder"
+                                         Variant="Variant.Outlined"
+                                         Margin="Margin.Dense"
+                                         Min="0"
+                                         Class="yt-input"
+                                         @bind-Value="ViewModel.ProductForm.ReorderLevel"
+                                         Error="@ViewModel.ProductForm.HasReorderError"
+                                         ErrorText="@ViewModel.ProductForm.ReorderError"
+                                         FullWidth="true" />
+                    </div>
+                </div>
+            </div>
+
+            <div class="yt-modal-footer">
+                <MudButton Variant="Variant.Text"
+                           DropShadow="false"
+                           Class="yt-btn-tonal"
+                           Disabled="@ViewModel.IsBusy"
+                           OnClick="@(() => ViewModel.CloseProductModalCommand.Execute(null))">
+                    Cancel
+                </MudButton>
+                <MudButton Variant="Variant.Filled"
+                           DropShadow="false"
+                           Class="yt-btn-primary"
+                           Disabled="@ViewModel.IsBusy"
+                           OnClick="@(() => ViewModel.SaveProductFormCommand.ExecuteAsync(null))">
+                    @(ViewModel.IsProductEditMode ? "Save Product" : "Add Product")
+                </MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@if (ViewModel.IsRestockModalOpen)
+{
+    <div class="yt-modal-scrim" role="dialog" aria-modal="true" aria-labelledby="restockModalTitle">
+        <div class="yt-modal-card">
+            <div class="yt-modal-header">
+                <h2 class="yt-modal-title" id="restockModalTitle">Restock @ViewModel.RestockForm.Sku</h2>
+                <MudIconButton Icon="@Icons.Material.Outlined.Close"
+                               Size="Size.Small"
+                               aria-label="Close restock modal"
+                               OnClick="@(() => ViewModel.CloseRestockModalCommand.Execute(null))" />
+            </div>
+
+            <div class="yt-modal-body-scroll">
+                <div>
+                    <div><strong>@ViewModel.RestockForm.ProductName</strong></div>
+                    <div class="yt-cart-sub tabular-nums">Current stock: @ViewModel.RestockForm.CurrentStock unit(s)</div>
+                </div>
+
+                <div class="yt-field">
+                    <label for="restock-qty" class="yt-label">Units Received</label>
+                    <MudNumericField T="int"
+                                     id="restock-qty"
+                                     Variant="Variant.Outlined"
+                                     Margin="Margin.Dense"
+                                     Min="1"
+                                     Class="yt-input"
+                                     @bind-Value="ViewModel.RestockForm.QuantityToAdd"
+                                     Error="@ViewModel.RestockForm.HasQuantityError"
+                                     ErrorText="@ViewModel.RestockForm.QuantityError"
+                                     FullWidth="true" />
+                </div>
+            </div>
+
+            <div class="yt-modal-footer">
+                <MudButton Variant="Variant.Text"
+                           DropShadow="false"
+                           Class="yt-btn-tonal"
+                           Disabled="@ViewModel.IsBusy"
+                           OnClick="@(() => ViewModel.CloseRestockModalCommand.Execute(null))">
+                    Cancel
+                </MudButton>
+                <MudButton Variant="Variant.Filled"
+                           DropShadow="false"
+                           Class="yt-btn-primary"
+                           Disabled="@ViewModel.IsBusy"
+                           OnClick="@(() => ViewModel.ConfirmRestockCommand.ExecuteAsync(null))">
+                    Confirm Restock
+                </MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@if (ViewModel.IsReceiptModalOpen && ViewModel.ViewingReceipt is SaleDto receipt)
+{
+    <div class="yt-modal-scrim" role="dialog" aria-modal="true" aria-labelledby="receiptModalTitle">
+        <div class="yt-modal-card">
+            <div class="yt-modal-header">
+                <div>
+                    <div class="yt-receipt-shop-banner">
+                        <span class="yt-receipt-shop-name">@ViewModel.ShopName</span>
+                        <span class="yt-receipt-shop-branch">@ViewModel.ShopBranch</span>
+                    </div>
+                    <h2 class="yt-modal-title tabular-nums" id="receiptModalTitle">Receipt @receipt.ReceiptNumber</h2>
+                    <div class="yt-cart-sub">
+                        @(receipt.CustomerName ?? "Walk-in customer") · @ShopWorkspaceViewModel.GetPaymentDisplayName(receipt.PaymentMethod)
+                    </div>
+                </div>
+                <MudIconButton Icon="@Icons.Material.Outlined.Close"
+                               Size="Size.Small"
+                               aria-label="Close receipt modal"
+                               OnClick="@(() => ViewModel.CloseReceiptModalCommand.Execute(null))" />
+            </div>
+
+            <div class="yt-modal-body-scroll">
+                <div class="yt-strategy-note">
+                    Strategy: <strong>@receipt.DiscountStrategyName</strong> — @receipt.DiscountDescription
+                </div>
+
+                <div class="yt-table-card">
+                    <div class="yt-receipt-table-scroll">
+                        <table class="yt-table">
+                            <thead>
+                                <tr>
+                                    <th>Item</th>
+                                    <th>Qty</th>
+                                    <th>Price</th>
+                                    <th style="text-align: right;">Total</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (SaleLineItemDto line in receipt.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div><strong>@line.ProductNameSnapshot</strong></div>
+                                            <div class="yt-sku tabular-nums">@line.SkuSnapshot</div>
+                                        </td>
+                                        <td class="tabular-nums">@line.Quantity</td>
+                                        <td class="tabular-nums">@ShopWorkspaceViewModel.FormatNaira(line.UnitPriceKoboSnapshot)</td>
+                                        <td class="tabular-nums" style="text-align: right;">@ShopWorkspaceViewModel.FormatNaira(line.LineTotalKobo)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="yt-summary-lines">
+                    <div class="yt-summary-row">
+                        <span>Subtotal</span>
+                        <span class="tabular-nums">@ShopWorkspaceViewModel.FormatNaira(receipt.SubtotalKobo)</span>
+                    </div>
+                    <div class="yt-summary-row is-discount">
+                        <span>Discount</span>
+                        <span class="tabular-nums">−@ShopWorkspaceViewModel.FormatNaira(receipt.DiscountKobo)</span>
+                    </div>
+                    <div class="yt-summary-row">
+                        <span>VAT (7.5%)</span>
+                        <span class="tabular-nums">@ShopWorkspaceViewModel.FormatNaira(receipt.VatKobo)</span>
+                    </div>
+                    <div class="yt-summary-row is-total">
+                        <span>Total Paid (@receipt.Status)</span>
+                        <span class="tabular-nums">@ShopWorkspaceViewModel.FormatNaira(receipt.TotalKobo)</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="yt-modal-footer">
+                @if (receipt.Status == SaleStatus.Completed)
+                {
+                    <MudButton Variant="Variant.Outlined"
+                               DropShadow="false"
+                               Class="yt-btn-danger"
+                               Disabled="@ViewModel.IsBusy"
+                               OnClick="@(() => ViewModel.VoidSaleAsync(receipt.Id))">
+                        Void Sale
+                    </MudButton>
+                }
+                <MudButton Variant="Variant.Filled"
+                           DropShadow="false"
+                           Class="yt-btn-primary"
+                           OnClick="@(() => ViewModel.CloseReceiptModalCommand.Execute(null))">
+                    Done
+                </MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    protected override Task OnInitializedAsync() => ViewModel.LoadWorkspaceAsync();
+}
